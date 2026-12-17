@@ -41,14 +41,21 @@ public sealed class SelectedIconRenderer(IconRenderer baseRenderer) : IDisposabl
             var ring = baseRenderer.Render(options with { RingOnly = true, Percentage = false, CustomSvg = null });
             bool active = options.Online && (options.Level.HasValue || options.Charging || options.ForceActive);
             byte[] layer = Layer(glyph, options.Size, options.LightTaskbar, active, options.ClassicRing);
+            // Fit the selected artwork into the area above the battery.
             var output = ring.BgraPremultiplied;
-            for (int i = 0; i < output.Length; i += 4)
+            int size = options.Size;
+            using var target = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using var source = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+            Marshal.Copy(output, 0, target.GetPixels(), output.Length);
+            Marshal.Copy(layer, 0, source.GetPixels(), layer.Length);
+            using (var canvas = new SKCanvas(target))
             {
-                int alpha = layer[i + 3];
-                if (alpha == 0) continue;
-                for (int c = 0; c < 4; c++)
-                    output[i + c] = (byte)Math.Min(255, layer[i + c] + (output[i + c] * (255 - alpha) + 127) / 255);
+                float side = size * 9 / 11.8f, left = (size - side) / 2;
+                float top = size * 4.5f / 16 - side / 2;
+                canvas.DrawBitmap(source, new SKRect(left, top, left + side, top + side),
+                    new SKSamplingOptions(SKCubicResampler.Mitchell));
             }
+            Marshal.Copy(target.GetPixels(), output, 0, output.Length);
             return ring;
         }
     }

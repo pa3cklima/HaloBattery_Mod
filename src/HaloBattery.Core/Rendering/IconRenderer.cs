@@ -34,9 +34,13 @@ public sealed partial class IconRenderer : IDisposable
     public const double ChargingPeriodSeconds = 3;
     public static double BreathLevel(double phase) => .12 + .88 * Math.Pow(.5 + .5 * Math.Cos(2 * Math.PI * phase), .7);
     public static int SizeForDpi(uint dpi) => dpi <= 96 ? 16 : dpi <= 120 ? 20 : dpi <= 144 ? 24 : 32;
+    // Battery colours: green from 30%, orange from 20% to 29%, red below 20%.
+    // The low threshold only drives alerts; it no longer changes the colour.
     public static SKColor ArcColor(int? level, bool charging, int low, SKColor foreground) => charging
-        ? new(16, 196, 80) : level <= Math.Max(low, 10) ? new(232, 17, 35)
-        : level <= Math.Max(low, 10) + 10 ? new(255, 185, 0) : foreground;
+        ? new(16, 185, 129) : level is null ? foreground
+        : level < 20 ? new(232, 17, 35)
+        : level < 30 ? new(245, 158, 11)
+        : new(16, 185, 129);
 
     public SafeHIcon RenderHIcon(IconRenderOptions options) => SafeHIcon.Create(Render(options));
 
@@ -62,15 +66,16 @@ public sealed partial class IconRenderer : IDisposable
         var canvas = highCanvas!;
         canvas.Clear(SKColors.Transparent); canvas.Save(); canvas.Scale(4);
         bool number = !o.RingOnly && o.Percentage && o.Level.HasValue;
-        if (!number && !o.RingOnly && o.CustomSvg is not null) DrawSvg(canvas,o,fg.WithAlpha(NeutralAlpha(alpha)));
         canvas.Restore(); canvas.Flush();
         var target=outputCanvas!; target.Clear(SKColors.Transparent);
-        byte[] ring = RenderPillowRing(o, active, fg);
-        Marshal.Copy(ring, 0, output!.GetPixels(), ring.Length);
-        target.DrawBitmap(high!,new SKRect(0,0,o.Size,o.Size),new SKSamplingOptions(SKCubicResampler.Mitchell));
+        // "Percentage" mode keeps the large number. Every other mode draws the
+        // device on top and a battery underneath.
         if (number) DrawNumber(target,o,fg,active,alpha);
-        // Python composites its reviewed physical glyph masks AFTER reducing the ring.
-        if (!o.RingOnly && !(o.Percentage && o.Level.HasValue) && o.CustomSvg is null) DrawGlyph(target,o,fg,alpha);
+        else
+        {
+            DrawBattery(target,o,fg,active);
+            if (!o.RingOnly) DrawDevice(target,o,fg.WithAlpha(NeutralAlpha(alpha)));
+        }
         target.Flush();
         byte[] bytes=new byte[o.Size*o.Size*4];
         Marshal.Copy(output!.GetPixels(),bytes,0,bytes.Length);
